@@ -1,0 +1,22 @@
+{
+  "company_name": "Example Labs",
+  "domain": "https://www.example.com/careers",
+  "role_title": "GTM Engineer",
+  "job_url": "https://jobs.example.com/gtm-engineer",
+  "date_found": "2026-10-24",
+  "posted_date": "2026-10-14",
+  "post_age_days": "10",
+  "location_policy": "worldwide",
+  "top_problem": "Build and operate automated systems that turn market signals into qualified leads",
+  "fit_score": "6",
+  "fit_grade": "b",
+  "apply_method": "Link",
+  "apply_target": "https://jobs.example.com/apply/123",
+  "first_name": "Alex",
+  "last_name": "Doe",
+  "title": "Head of Growth",
+  "email": "Alex.Doe@example.com",
+  "linkedin_url": "https://www.linkedin.com/in/example",
+  "first_line": "Alex, saw you are hiring a GTM engineer to turn signals into qualified leads.",
+  "line_qa": "ok"
+}
