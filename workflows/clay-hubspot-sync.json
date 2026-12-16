@@ -1,0 +1,334 @@
+{
+  "name": "Clay → HubSpot sync",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "clay-hubspot-sync",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "17b7519f-2627-4c58-9485-e3cb646545a1",
+      "name": "Clay Row Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [0, 504]
+    },
+    {
+      "parameters": {
+        "jsCode": "const clean = v => {\n  if (v === null || v === undefined) return '';\n  if (typeof v === 'object') return String(v.response !== undefined ? v.response : JSON.stringify(v)).trim();\n  return String(v).trim();\n};\nconst parse = x => { if (typeof x !== 'string') return x; try { return JSON.parse(x); } catch (e) { throw new Error('Clay body is not valid JSON'); } };\nreturn $input.all().map(item => {\n  let b = parse(item.json.body !== undefined ? item.json.body : item.json);\n  if (b && b.payload !== undefined) b = parse(b.payload);\n  if (b && b['JSON Output'] !== undefined) b = parse(b['JSON Output']);\n  const domain = clean(b.domain).toLowerCase().replace(/^https?:\\/\\//, '').replace(/^www\\./, '').split('/')[0];\n  if (!domain) throw new Error('Row has no domain: ' + clean(b.company_name));\n  const email = clean(b.email).toLowerCase();\n  const age = clean(b.post_age_days);\n  const company = {\n    name: clean(b.company_name),\n    domain,\n    fit_grade: clean(b.fit_grade).toUpperCase(),\n    fit_score: clean(b.fit_score),\n    location_policy: clean(b.location_policy),\n    top_problem: clean(b.top_problem),\n    job_url: clean(b.job_url),\n    open_role: clean(b.role_title),\n    signal_date: clean(b.date_found),\n    apply_method: clean(b.apply_method).toLowerCase(),\n    apply_target: clean(b.apply_target),\n    posted_date: clean(b.posted_date),\n    post_age_days: /^-?\\d+(\\.\\d+)?$/.test(age) ? String(Math.round(Number(age))) : ''\n  };\n  const contact = email ? {\n    email,\n    firstname: clean(b.first_name),\n    lastname: clean(b.last_name),\n    jobtitle: clean(b.title),\n    linkedin_profile: clean(b.linkedin_url),\n    first_line: clean(b.line_qa).toLowerCase() === 'ok' ? clean(b.first_line) : ''\n  } : null;\n  return { json: { domain, grade: company.fit_grade, company, contact, hasEmail: !!email } };\n});"
+      },
+      "id": "378c91b2-c6ef-4bdc-af54-d31836c45190",
+      "name": "Normalize Clay Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [224, 504]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies/search",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filterGroups: [{ filters: [{ propertyName: \"domain\", operator: \"EQ\", value: $json.domain }] }], properties: [\"name\",\"domain\",\"fit_grade\",\"fit_score\",\"location_policy\",\"top_problem\",\"job_url\",\"open_role\",\"signal_date\",\"apply_method\",\"apply_target\",\"posted_date\",\"post_age_days\"], limit: 1 }) }}",
+        "options": {}
+      },
+      "id": "edd9b9ef-1d9f-4f24-9310-81c333091a4c",
+      "name": "Search Company By Domain",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [448, 504],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const norm = $('Normalize Clay Row').item.json;\nconst found = ($json.results || [])[0];\nconst desired = norm.company;\nconst refresh = ['fit_grade', 'fit_score', 'signal_date', 'top_problem', 'job_url', 'open_role', 'location_policy', 'apply_method', 'apply_target', 'posted_date', 'post_age_days'];\nconst props = {};\nif (found) {\n  const cur = found.properties || {};\n  for (const [k, v] of Object.entries(desired)) {\n    if (!v) continue;\n    const existing = cur[k] === null || cur[k] === undefined ? '' : String(cur[k]);\n    if (existing === String(v)) continue;\n    if (!existing || refresh.includes(k)) props[k] = v;\n  }\n  return { json: { action: Object.keys(props).length ? 'update' : 'unchanged', companyId: found.id, properties: props } };\n}\nfor (const [k, v] of Object.entries(desired)) if (v) props[k] = v;\nreturn { json: { action: 'create', companyId: null, properties: props } };"
+      },
+      "id": "9104fde5-a3e7-4df9-99ae-d41cfb17ec74",
+      "name": "Plan Company Write",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [672, 576]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            { "leftValue": "={{ $json.action }}", "rightValue": "create", "operator": { "type": "string", "operation": "equals" } }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9a56b157-c709-493b-a99f-0ce02f5723f2",
+      "name": "Is New Company?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [896, 576]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/companies",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: $json.properties }) }}",
+        "options": {}
+      },
+      "id": "a9574e52-b234-4e31-b1ca-edfe248bd167",
+      "name": "Create Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1344, 0],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const plan = $('Plan Company Write').item.json;\nconst norm = $('Normalize Clay Row').item.json;\nconst companyId = String($json.id || plan.companyId || '');\nconst c = norm.company;\nreturn { json: { companyId, companyAction: plan.action, domain: norm.domain, companyName: c.name, grade: norm.grade, contact: norm.contact, hasEmail: norm.hasEmail, firstLine: norm.contact ? norm.contact.first_line : '', jobUrl: c.job_url, applyMethod: c.apply_method, applyTarget: c.apply_target, postedDate: c.posted_date, postAgeDays: c.post_age_days } };"
+      },
+      "id": "6d196044-8949-490c-b52e-4a14e65394a3",
+      "name": "Resolve Company Id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1568, 552]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            { "leftValue": "={{ $json.hasEmail }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ]
+        },
+        "options": {}
+      },
+      "id": "798c5899-2daf-457f-9ce3-c62377a23d06",
+      "name": "Has Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1792, 552]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ inputs: [{ idProperty: \"email\", id: $json.contact.email, properties: Object.fromEntries(Object.entries($json.contact).filter(([k, v]) => v)) }] }) }}",
+        "options": {}
+      },
+      "id": "794cad4f-4293-43b5-a9b4-8d0a17e6f45f",
+      "name": "Upsert Contact By Email",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [2016, 480],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.hubapi.com/crm/v4/objects/contact/{{ $json.results[0].id }}/associations/default/company/{{ $('Resolve Company Id').item.json.companyId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "options": {}
+      },
+      "id": "11173d0b-0fd3-4598-acd6-423e3ea1d64a",
+      "name": "Link Contact To Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [2240, 408],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            { "leftValue": "={{ $('Resolve Company Id').item.json.companyAction }}", "rightValue": "create", "operator": { "type": "string", "operation": "equals" } },
+            { "leftValue": "={{ ['A','B'].includes($('Resolve Company Id').item.json.grade) }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ]
+        },
+        "options": {}
+      },
+      "id": "77140342-4ef6-4a5f-8023-203f48ca5467",
+      "name": "New A/B Account?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [2464, 336]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Set OWNER_ID to the HubSpot owner who should receive the Apply task.\nconst OWNER_ID = 'YOUR_HUBSPOT_OWNER_ID';\nconst r = $('Resolve Company Id').item.json;\nconst ct = r.contact || {};\nconst who = [ct.firstname, ct.lastname].filter(Boolean).join(' ') + (ct.jobtitle ? ' (' + ct.jobtitle + ')' : '');\nconst method = r.applyMethod || 'unclear';\nconst lines = [\n  'Apply via: ' + method + (r.applyTarget ? ' -> ' + r.applyTarget : ' (check the job post)'),\n  'Posted: ' + (r.postedDate || 'unknown') + (r.postAgeDays !== '' && r.postAgeDays !== undefined ? ' (' + r.postAgeDays + ' days old)' : ''),\n  'Decision maker: ' + (who || 'none found') + (ct.email ? ' <' + ct.email + '>' : ''),\n  'Opening line: ' + (r.firstLine || 'needs review'),\n  'Job post: ' + (r.jobUrl || '')\n];\nreturn { json: { properties: {\n  hs_timestamp: new Date(Date.now() + 86400000).toISOString(),\n  hs_task_subject: 'Apply: ' + r.companyName + ' (' + r.grade + ')' + (r.applyMethod ? ' via ' + r.applyMethod : ''),\n  hs_task_body: lines.join('\\n'),\n  hs_task_status: 'NOT_STARTED',\n  hs_task_priority: r.grade === 'A' ? 'HIGH' : 'MEDIUM',\n  hs_task_type: 'TODO',\n  hubspot_owner_id: OWNER_ID\n} } };"
+      },
+      "id": "74260b68-770e-4e38-a092-69e8ee995fb0",
+      "name": "Build Reach-Out Task",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2688, 264]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/tasks",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: $json.properties }) }}",
+        "options": {}
+      },
+      "id": "490463b7-f606-4c7e-8feb-ac54ae447486",
+      "name": "Create Reach-Out Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [2912, 264],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.hubapi.com/crm/v4/objects/task/{{ $('Create Reach-Out Task').item.json.id }}/associations/default/company/{{ $('Resolve Company Id').item.json.companyId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "options": {}
+      },
+      "id": "543785b2-18c9-49a0-9861-d03527bf07a7",
+      "name": "Link Task To Company",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [3136, 192],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.hubapi.com/crm/v4/objects/task/{{ $('Create Reach-Out Task').item.json.id }}/associations/default/contact/{{ $('Upsert Contact By Email').item.json.results[0].id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "options": {}
+      },
+      "id": "c8f96ab8-0318-451f-aa55-114fa7b8c1e7",
+      "name": "Link Task To Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [3360, 120],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const r = $('Resolve Company Id').item.json;\nlet contactAction = 'no email';\ntry { const up = $('Upsert Contact By Email').item.json; contactAction = up.results && up.results[0] && up.results[0].new ? 'created' : 'updated'; } catch (e) {}\nlet taskCreated = false;\ntry { taskCreated = !!$('Create Reach-Out Task').item.json.id; } catch (e) {}\nreturn { json: { company: r.companyName, domain: r.domain, grade: r.grade, company_action: r.companyAction, contact_action: contactAction, task_created: taskCreated, hubspot_company_id: r.companyId, source: 'clay', run_at: new Date().toISOString(), execution_id: String($execution.id), error: '' } };"
+      },
+      "id": "238d0d3b-fac2-451e-a26f-b6c475b6e502",
+      "name": "Build Log Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3584, 576]
+    },
+    {
+      "parameters": {
+        "dataTableId": { "__rl": true, "mode": "id", "value": "YOUR_DATA_TABLE_ID", "cachedResultName": "sync_run_log" },
+        "columns": { "mappingMode": "autoMapInputData", "value": {}, "matchingColumns": [], "schema": [] },
+        "options": {}
+      },
+      "id": "8c06a886-647b-4b49-b117-013e854ca23e",
+      "name": "Write Run Log",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [3808, 480]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            { "leftValue": "={{ $json.action }}", "rightValue": "update", "operator": { "type": "string", "operation": "equals" } }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5a3c8c8b-4d95-454a-a3f2-f9d0a013b77e",
+      "name": "Has Changes?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1120, 960]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.hubapi.com/crm/v3/objects/companies/{{ $json.companyId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ properties: $json.properties }) }}",
+        "options": {}
+      },
+      "id": "6a623bca-785f-4ec8-94cb-54020a32f9c0",
+      "name": "Update Empty Fields",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [1344, 1056],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "let company = '', domain = '', grade = '';\ntry { const n = $('Normalize Clay Row').item.json; company = n.company.name; domain = n.domain; grade = n.grade; } catch (e) {}\nconst err = $json.error || {};\nconst msg = typeof err === 'string' ? err : (err.message || err.description || JSON.stringify(err));\nlet failed = '';\ntry { failed = $prevNode.name + ': '; } catch (e) {}\nreturn { json: { company, domain, grade, company_action: 'error', contact_action: '', task_created: false, hubspot_company_id: '', source: 'clay', run_at: new Date().toISOString(), execution_id: String($execution.id), error: (failed + msg).slice(0, 500) } };"
+      },
+      "id": "bf6d60da-587c-4208-8e58-4cf9eb9da60a",
+      "name": "Build Error Log Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3584, 384]
+    },
+    {
+      "parameters": {
+        "content": "## Clay → HubSpot sync\nClay posts one row per A/B account to the webhook.\n1. Clean the row and find the company by domain.\n2. New company: create it. Existing: update only empty or changed signal fields (second identical run changes nothing).\n3. Upsert the decision maker by email and link to the company.\n4. New A/B accounts get an \"Apply\" task assigned to the owner, linked to company and contact.\n5. Every row is logged to sync_run_log with run_at and execution_id.\n6. Any failed HubSpot call goes to Build Error Log Row and is logged with company_action = error and the failing step.",
+        "height": 300,
+        "width": 560,
+        "color": 5
+      },
+      "id": "aadcdc64-68d3-49fd-af39-d8225daacefd",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1904, 1216]
+    }
+  ],
+  "connections": {
+    "Clay Row Webhook": { "main": [[{ "node": "Normalize Clay Row", "type": "main", "index": 0 }]] },
+    "Normalize Clay Row": { "main": [[{ "node": "Search Company By Domain", "type": "main", "index": 0 }]] },
+    "Search Company By Domain": { "main": [[{ "node": "Plan Company Write", "type": "main", "index": 0 }], [{ "node": "Build Error Log Row", "type": "main", "index": 0 }]] },
+    "Plan Company Write": { "main": [[{ "node": "Is New Company?", "type": "main", "index": 0 }]] },
+    "Is New Company?": { "main": [[{ "node": "Create Company", "type": "main", "index": 0 }], [{ "node": "Has Changes?", "type": "main", "index": 0 }]] },
+    "Create Company": { "main": [[{ "node": "Resolve Company Id", "type": "main", "index": 0 }], [{ "node": "Build Error Log Row", "type": "main", "index": 0 }]] },
+    "Resolve Company Id": { "main": [[{ "node": "Has Email?", "type": "main", "index": 0 }]] },
+    "Has Email?": { "main": [[{ "node": "Upsert Contact By Email", "type": "main", "index": 0 }], [{ "node": "Build Log Row", "type": "main", "index": 0 }]] },
+    "Upsert Contact By Email": { "main": [[{ "node": "Link Contact To Company", "type": "main", "index": 0 }], [{ "node": "Build Error Log Row", "type": "main", "index": 0 }]] },
+    "Link Contact To Company": { "main": [[{ "node": "New A/B Account?", "type": "main", "index": 0 }], [{ "node": "Build Error Log Row", "type": "main", "index": 0 }]] },
+    "New A/B Account?": { "main": [[{ "node": "Build Reach-Out Task", "type": "main", "index": 0 }], [{ "node": "Build Log Row", "type": "main", "index": 0 }]] },
+    "Build Reach-Out Task": { "main": [[{ "node": "Create Reach-Out Task", "type": "main", "index": 0 }]] },
+    "Create Reach-Out Task": { "main": [[{ "node": "Link Task To Company", "type": "main", "index": 0 }], [{ "node": "Build Error Log Row", "type": "main", "index": 0 }]] },
+    "Link Task To Company": { "main": [[{ "node": "Link Task To Contact", "type": "main", "index": 0 }], [{ "node": "Build Error Log Row", "type": "main", "index": 0 }]] },
+    "Link Task To Contact": { "main": [[{ "node": "Build Log Row", "type": "main", "index": 0 }], [{ "node": "Build Error Log Row", "type": "main", "index": 0 }]] },
+    "Build Log Row": { "main": [[{ "node": "Write Run Log", "type": "main", "index": 0 }]] },
+    "Has Changes?": { "main": [[{ "node": "Update Empty Fields", "type": "main", "index": 0 }], [{ "node": "Resolve Company Id", "type": "main", "index": 0 }]] },
+    "Update Empty Fields": { "main": [[{ "node": "Resolve Company Id", "type": "main", "index": 0 }], [{ "node": "Build Error Log Row", "type": "main", "index": 0 }]] },
+    "Build Error Log Row": { "main": [[{ "node": "Write Run Log", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

@@ -1,0 +1,126 @@
+{
+  "name": "HubSpot property setup",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "841a80f4-e8aa-43c1-abc3-3c5f2339aead",
+      "name": "Run Setup Once",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const co = 'companyinformation';\nconst ct = 'contactinformation';\nconst defs = [\n  ['companies', { name: 'fit_grade', label: 'Fit grade', type: 'string', fieldType: 'text', groupName: co, description: 'A/B/C grade from the Clay hiring-signal table' }],\n  ['companies', { name: 'fit_score', label: 'Fit score', type: 'number', fieldType: 'number', groupName: co, description: 'Rule-based fit score from Clay' }],\n  ['companies', { name: 'location_policy', label: 'Location policy', type: 'string', fieldType: 'text', groupName: co, description: 'Remote/location rule extracted from the job post' }],\n  ['companies', { name: 'top_problem', label: 'Top problem (job post)', type: 'string', fieldType: 'textarea', groupName: co, description: 'Main problem the open role must fix' }],\n  ['companies', { name: 'job_url', label: 'Job post URL', type: 'string', fieldType: 'text', groupName: co, description: 'Source job post' }],\n  ['companies', { name: 'open_role', label: 'Open role', type: 'string', fieldType: 'text', groupName: co, description: 'Role title being hired' }],\n  ['companies', { name: 'signal_date', label: 'Signal date', type: 'string', fieldType: 'text', groupName: co, description: 'Date the hiring signal was found' }],\n  ['companies', { name: 'apply_method', label: 'Apply method', type: 'string', fieldType: 'text', groupName: co, description: 'How the job post says to apply: link, email or form' }],\n  ['companies', { name: 'apply_target', label: 'Apply target', type: 'string', fieldType: 'text', groupName: co, description: 'Application link, email address or form' }],\n  ['companies', { name: 'posted_date', label: 'Job posted date', type: 'string', fieldType: 'text', groupName: co, description: 'Date the job post was published' }],\n  ['companies', { name: 'post_age_days', label: 'Post age (days)', type: 'number', fieldType: 'number', groupName: co, description: 'Age of the job post when it was scored' }],\n  ['contacts', { name: 'first_line', label: 'AI opening line', type: 'string', fieldType: 'textarea', groupName: ct, description: 'Personalised opening line from Clay (QA passed)' }],\n  ['contacts', { name: 'linkedin_profile', label: 'LinkedIn profile', type: 'string', fieldType: 'text', groupName: ct, description: 'LinkedIn URL from Clay' }]\n];\nreturn defs.map(([objectType, body]) => ({ json: { objectType, body } }));"
+      },
+      "id": "625c64a8-f323-4ebf-96de-f578b75ce59f",
+      "name": "Property Definitions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.hubapi.com/crm/v3/properties/{{ $json.objectType }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "d17db12f-3796-4a74-8c4e-2a54723368db",
+      "name": "Create HubSpot Property",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const defs = $('Property Definitions').all();\nreturn $input.all().map((item, i) => {\n  const code = item.json.statusCode;\n  const name = defs[i] ? defs[i].json.body.name : '';\n  const status = code === 201 ? 'created' : code === 409 ? 'already exists' : 'error';\n  return { json: { property: name, object: defs[i] ? defs[i].json.objectType : '', status, statusCode: code, message: status === 'error' ? JSON.stringify(item.json.body).slice(0, 300) : '' } };\n});"
+      },
+      "id": "f6688df6-511a-42dd-84cf-948f61205d88",
+      "name": "Summarize Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## HubSpot property setup\nRun once after adding the HubSpot credential. Creates the custom company and contact properties the sync workflow writes to. Safe to re-run: existing properties report \"already exists\".",
+        "color": 5,
+        "width": 420,
+        "height": 180
+      },
+      "id": "5f91dfbe-a258-450e-aaa2-8805225ecd4d",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        336,
+        64
+      ]
+    }
+  ],
+  "connections": {
+    "Run Setup Once": {
+      "main": [
+        [
+          {
+            "node": "Property Definitions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Property Definitions": {
+      "main": [
+        [
+          {
+            "node": "Create HubSpot Property",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create HubSpot Property": {
+      "main": [
+        [
+          {
+            "node": "Summarize Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

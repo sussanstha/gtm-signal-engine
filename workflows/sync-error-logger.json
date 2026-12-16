@@ -1,0 +1,56 @@
+{
+  "name": "Sync error logger",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b25a8328-4d6a-4d48-b4cf-3f9fae4ea7b8",
+      "name": "Sync Failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ex = $json.execution || {};\nconst wf = $json.workflow || {};\nconst err = ex.error || {};\nconst msg = String(err.message || err.description || 'unknown error');\nreturn { json: { company: '', domain: '', grade: '', company_action: 'error', contact_action: '', task_created: false, hubspot_company_id: '', source: 'error: ' + String(wf.name || ''), run_at: new Date().toISOString(), execution_id: String(ex.id || ''), error: ((ex.lastNodeExecuted ? ex.lastNodeExecuted + ': ' : '') + msg).slice(0, 500) } };"
+      },
+      "id": "b78a49de-763b-46a1-a0d0-d571e0c09cc1",
+      "name": "Build Error Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [224, 0]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": { "__rl": true, "mode": "id", "value": "YOUR_DATA_TABLE_ID", "cachedResultName": "sync_run_log" },
+        "columns": { "mappingMode": "autoMapInputData", "value": {}, "matchingColumns": [], "schema": [] },
+        "options": {}
+      },
+      "id": "3c2d6d00-6d11-48d1-a845-faa055c670dc",
+      "name": "Write Error To Run Log",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [448, 0]
+    },
+    {
+      "parameters": {
+        "content": "## Sync error logger\nSet as the error workflow of Clay → HubSpot sync. Any failed run writes one row to sync_run_log with company_action = error, the execution id and the failing node + message. Open the execution id in n8n to see which Clay row failed.",
+        "color": 5,
+        "width": 748,
+        "height": 200
+      },
+      "id": "75bd3f24-715a-432e-8e10-45993cc84405",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [224, 64]
+    }
+  ],
+  "connections": {
+    "Sync Failed": { "main": [[{ "node": "Build Error Row", "type": "main", "index": 0 }]] },
+    "Build Error Row": { "main": [[{ "node": "Write Error To Run Log", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
