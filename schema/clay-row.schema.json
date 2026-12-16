@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Clay row sent to the n8n webhook",
+  "description": "One scored account from the Clay table. Only A/B rows whose opening line passed QC are pushed. The body may also arrive wrapped as { \"body\": ... }, { \"payload\": \"<json string>\" } or { \"JSON Output\": \"<json string>\" }.",
+  "type": "object",
+  "required": ["company_name", "domain", "fit_grade"],
+  "properties": {
+    "company_name": { "type": "string" },
+    "domain": { "type": "string", "description": "Any form (with or without https:// or www.); reduced to the bare host and used as the HubSpot match key." },
+    "role_title": { "type": "string", "description": "Written to the company as open_role." },
+    "job_url": { "type": "string" },
+    "date_found": { "type": "string", "description": "Date the signal was found; written as signal_date." },
+    "posted_date": { "type": "string" },
+    "post_age_days": { "type": ["string", "number"], "description": "Rounded to a whole number; posts older than 45 days are graded C in Clay." },
+    "location_policy": { "type": "string", "examples": ["worldwide", "named_regions", "single_country"] },
+    "top_problem": { "type": "string", "description": "Main problem the hire must fix, read from the job post." },
+    "fit_score": { "type": ["string", "number"] },
+    "fit_grade": { "type": "string", "enum": ["A", "B", "C", "a", "b", "c"] },
+    "apply_method": { "type": "string", "examples": ["link", "email", "form", "unclear"] },
+    "apply_target": { "type": "string", "description": "Application link, email address or form." },
+    "first_name": { "type": "string" },
+    "last_name": { "type": "string" },
+    "title": { "type": "string" },
+    "email": { "type": "string", "description": "Contact match key. Without it, only the company is written." },
+    "linkedin_url": { "type": "string" },
+    "first_line": { "type": "string", "description": "AI opening line." },
+    "line_qa": { "type": "string", "description": "QC result. The opening line is only stored when this is \"ok\"." }
+  }
+}
